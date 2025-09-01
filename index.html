@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>객실 청소 관리 시스템</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+        .tab-button.active {
+            border-color: #2563eb;
+            color: #2563eb;
+            font-weight: 600;
+        }
+        .room-button.selected {
+            background-color: #2563eb;
+            color: white;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        /* Custom switch styling */
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+        }
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 20px;
+            width: 20px;
+            left: 2px;
+            bottom: 2px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider {
+            background-color: #2563eb;
+        }
+        input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        .truncate-text {
+            overflow: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+    </style>
+</head>
+<body class="p-6 md:p-10">
+    <!-- Main Container -->
+    <div class="max-w-4xl mx-auto bg-white p-6 md:p-8 rounded-xl shadow-lg">
+        <h1 class="text-3xl font-bold mb-6 text-center text-blue-800">객실 청소 관리 시스템</h1>
+        
+        <!-- Database status and user info -->
+        <div id="status-container" class="mb-4 text-center text-sm font-medium">
+            <span id="auth-status" class="text-gray-500">인증 상태: 확인 중...</span> |
+            <span id="db-status" class="text-gray-500">데이터베이스: 연결 중...</span>
+        </div>
+        <div id="loading-spinner" class="hidden flex justify-center items-center mb-4">
+            <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span class="text-blue-500">데이터 로딩 중...</span>
+        </div>
+        <div id="user-info-container" class="text-center mb-6 p-2 bg-gray-100 rounded-lg text-gray-700 hidden">
+            <p class="text-sm">사용자 ID: <span id="user-id" class="font-mono text-xs text-gray-600"></span></p>
+        </div>
+
+        <!-- Room Selection and Tabs -->
+        <div class="mb-8">
+            <div class="flex space-x-2 mb-4">
+                <button class="tab-button active py-2 px-4 text-sm border-b-2 border-transparent transition-colors duration-200" data-tab="general-rooms">일반 객실 (<span id="general-room-count">0</span>)</button>
+                <button class="tab-button py-2 px-4 text-sm border-b-2 border-transparent transition-colors duration-200" data-tab="available-rooms">판매 가능 (<span id="available-room-count">0</span>)</button>
+                <button class="tab-button py-2 px-4 text-sm border-b-2 border-transparent transition-colors duration-200" data-tab="long-term-rooms">장기 객실 (<span id="long-term-room-count">0</span>)</button>
+            </div>
+            
+            <div id="tab-content" class="grid gap-4">
+                <!-- Room buttons will be generated here -->
+            </div>
+        </div>
+
+        <!-- Reservation Section -->
+        <div class="mb-8 p-6 bg-gray-50 rounded-lg shadow-sm" id="reservation-form-container">
+            <h2 class="text-xl font-semibold mb-4 text-blue-700">예약 등록</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="col-span-1">
+                    <label for="room-number-display" class="block text-sm font-medium text-gray-700">객실 번호</label>
+                    <input type="text" id="room-number-display" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-200 font-bold" readonly disabled>
+                </div>
+                <div class="col-span-1">
+                    <label for="guest-name" class="block text-sm font-medium text-gray-700">예약자 성함</label>
+                    <input type="text" id="guest-name" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2" placeholder="성함을 입력하세요 (선택 사항)">
+                </div>
+                <div class="col-span-2">
+                    <label class="block text-sm font-medium text-gray-700">예약처</label>
+                    <div id="reservation-source-container" class="mt-1 flex space-x-1">
+                        <button class="source-button flex-1 py-1 px-2 border border-gray-300 rounded-md shadow-sm text-xs font-medium text-gray-700 bg-white hover:bg-gray-100 transition-colors duration-200" data-source="야놀자">야놀자</button>
+                        <button class="source-button flex-1 py-1 px-2 border border-gray-300 rounded-md shadow-sm text-xs font-medium text-gray-700 bg-white hover:bg-gray-100 transition-colors duration-200" data-source="여기어때">여기어때</button>
+                        <button class="source-button flex-1 py-1 px-2 border border-gray-300 rounded-md shadow-sm text-xs font-medium text-gray-700 bg-white hover:bg-gray-100 transition-colors duration-200" data-source="현장">현장</button>
+                    </div>
+                </div>
+                <div class="col-span-full flex space-x-4 items-end">
+                    <div class="flex-1">
+                        <label for="check-in-date" class="block text-sm font-medium text-gray-700">체크인 날짜</label>
+                        <input type="date" id="check-in-date" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2">
+                    </div>
+                    <div class="flex-1">
+                        <label for="check-out-date" class="block text-sm font-medium text-gray-700">체크아웃 날짜</label>
+                        <input type="date" id="check-out-date" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2">
+                    </div>
+                    <div id="check-out-time-container" class="flex-1 hidden">
+                        <label for="check-out-time" class="block text-sm font-medium text-gray-700">퇴실 시간</label>
+                        <input type="time" id="check-out-time" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                    </div>
+                </div>
+                <div class="col-span-full">
+                    <label for="notes" class="block text-sm font-medium text-gray-700">메모 (청소 등 전달 사항)</label>
+                    <textarea id="notes" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2" rows="2" placeholder="전달할 내용을 입력하세요"></textarea>
+                </div>
+            </div>
+            <div class="mt-4 flex space-x-4">
+                <div class="flex items-center">
+                    <input type="checkbox" id="is-long-term" class="mr-2">
+                    <label for="is-long-term" class="text-sm text-gray-700">장기 숙박</label>
+                </div>
+                <div class="flex items-center" id="day-use-container">
+                    <input type="checkbox" id="is-day-use" class="mr-2">
+                    <label for="is-day-use" class="text-sm text-gray-700">대실</label>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-between space-x-2">
+                <button id="add-reservation" class="flex-1 py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all duration-200">
+                    예약 등록
+                </button>
+                <button id="batch-add-reservation" class="flex-1 py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-blue-600 bg-blue-100 hover:bg-blue-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all duration-200">
+                    일괄 예약 등록
+                </button>
+                <button id="reset-selection" class="flex-1 py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 transition-colors duration-200">
+                    선택 초기화
+                </button>
+            </div>
+        </div>
+
+        <!-- Cleaning List Section -->
+        <div class="mb-8 p-6 bg-gray-50 rounded-lg shadow-sm">
+            <h2 class="text-xl font-semibold mb-4 text-blue-700"><span id="cleaning-date-display" class="font-bold"></span> 청소 리스트 (<span id="cleaning-count" class="font-bold">0</span>개)</h2>
+            <div id="cleaning-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                <!-- Cleaning items will be added here -->
+                <div id="no-cleaning-items" class="col-span-full text-center py-8 text-gray-400">
+                    <p>오늘 청소할 객실이 없습니다.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal -->
+        <div id="modal-backdrop" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center p-4 z-50">
+            <div id="modal-content" class="bg-white p-6 rounded-lg shadow-xl max-w-sm w-full transform transition-all duration-300 scale-95 opacity-0">
+                <h3 class="text-lg font-semibold text-gray-900 mb-4">알림</h3>
+                <p id="modal-message" class="text-gray-700 mb-6"></p>
+                <div class="flex justify-end">
+                    <button id="modal-close-btn" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors duration-200">확인</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK (9.x) Import -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, getDocs, Timestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase Logging
+        setLogLevel('debug');
+
+        // Global variables
+        let app;
+        let auth;
+        let db;
+        let userId = null;
+        let selectedRooms = [];
+        let selectedSource = null;
+        let roomData = {}; // Store room details for quick access
+        let currentTab = 'general-rooms';
+        const roomNumbersByFloor = {
+            "2층": ["201", "202", "203", "205", "206", "207", "208", "209"],
+            "3층": ["301", "302", "303", "305", "306", "307", "308", "309"],
+            "5층": ["501", "502", "503", "505", "506", "507", "508", "509"],
+            "6층": ["601", "602", "603", "605", "606", "607", "608"]
+        };
+        const allRoomNumbers = Object.values(roomNumbersByFloor).flat();
+
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // UI Elements
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const authStatusSpan = document.getElementById('auth-status');
+        const dbStatusSpan = document.getElementById('db-status');
+        const userIdSpan = document.getElementById('user-id');
+        const userInfoContainer = document.getElementById('user-info-container');
+        const cleaningDateDisplay = document.getElementById('cleaning-date-display');
+        const cleaningCountSpan = document.getElementById('cleaning-count');
+        const tabButtons = document.querySelectorAll('.tab-button');
+        const generalRoomCountSpan = document.getElementById('general-room-count');
+        const availableRoomCountSpan = document.getElementById('available-room-count');
+        const longTermRoomCountSpan = document.getElementById('long-term-room-count');
+        const tabContentDiv = document.getElementById('tab-content');
+        const cleaningListDiv = document.getElementById('cleaning-list');
+        const noCleaningItemsDiv = document.getElementById('no-cleaning-items');
+        
+        const roomNumberDisplayInput = document.getElementById('room-number-display');
+        const guestNameInput = document.getElementById('guest-name');
+        const notesInput = document.getElementById('notes');
+        const reservationSourceContainer = document.getElementById('reservation-source-container');
+        const sourceButtons = document.querySelectorAll('.source-button');
+        const checkInDateInput = document.getElementById('check-in-date');
+        const checkOutDateInput = document.getElementById('check-out-date');
+        const checkOutTimeInput = document.getElementById('check-out-time');
+        const checkOutTimeContainer = document.getElementById('check-out-time-container');
+        const isLongTermCheckbox = document.getElementById('is-long-term');
+        const isDayUseCheckbox = document.getElementById('is-day-use');
+        const dayUseContainer = document.getElementById('day-use-container');
+        const addReservationBtn = document.getElementById('add-reservation');
+        const batchAddReservationBtn = document.getElementById('batch-add-reservation');
+        const resetSelectionBtn = document.getElementById('reset-selection');
+        const reservationFormContainer = document.getElementById('reservation-form-container');
+        
+        const modalBackdrop = document.getElementById('modal-backdrop');
+        const modalContent = document.getElementById('modal-content');
+        const modalMessage = document.getElementById('modal-message');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+
+        // Helper Functions
+        const showLoading = () => loadingSpinner.classList.remove('hidden');
+        const hideLoading = () => loadingSpinner.classList.add('hidden');
+
+        const showModal = (message) => {
+            modalMessage.textContent = message;
+            modalBackdrop.classList.remove('hidden');
+            modalBackdrop.classList.add('flex');
+            setTimeout(() => {
+                modalContent.classList.remove('scale-95', 'opacity-0');
+                modalContent.classList.add('scale-100', 'opacity-100');
+            }, 10);
+        };
+
+        const hideModal = () => {
+            modalContent.classList.remove('scale-100', 'opacity-100');
+            modalContent.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => {
+                modalBackdrop.classList.add('hidden');
+                modalBackdrop.classList.remove('flex');
+            }, 300);
+        };
+        modalCloseBtn.addEventListener('click', hideModal);
+        modalBackdrop.addEventListener('click', (e) => {
+            if (e.target === modalBackdrop) {
+                hideModal();
+            }
+        });
+
+        const formatDate = (date) => {
+            if (date instanceof Timestamp) {
+                date = date.toDate();
+            }
+            const yyyy = date.getFullYear();
+            const mm = String(date.getMonth() + 1).padStart(2, '0');
+            const dd = String(date.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        };
+
+        const formatTime = (date) => {
+            if (date instanceof Timestamp) {
+                date = date.toDate();
+            }
+            const hours = String(date.getHours()).padStart(2, '0');
+            const minutes = String(date.getMinutes()).padStart(2, '0');
+            return `${hours}:${minutes}`;
+        };
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const yesterday = new Date(today);
+        yesterday.setDate(today.getDate() - 1);
+        yesterday.setHours(0,0,0,0);
+
+        // Firebase Initialization
+        const initFirebase = async () => {
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is empty. Please check the environment variables.");
+                    dbStatusSpan.textContent = "데이터베이스: 실패 (설정 오류)";
+                    return;
+                }
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                dbStatusSpan.textContent = "데이터베이스: 연결됨";
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        userIdSpan.textContent = userId;
+                        userInfoContainer.classList.remove('hidden');
+                        authStatusSpan.textContent = "인증 상태: 로그인됨";
+                        setupDataListeners();
+                    } else {
+                        userId = null;
+                        userInfoContainer.classList.add('hidden');
+                        authStatusSpan.textContent = "인증 상태: 로그아웃됨";
+                        try {
+                            if (initialAuthToken) {
+                                await signInWithCustomToken(auth, initialAuthToken);
+                            } else {
+                                await signInAnonymously(auth);
+                            }
+                        } catch (error) {
+                            console.error("Firebase auth failed:", error);
+                            authStatusSpan.textContent = "인증 상태: 실패";
+                            showModal(`Firebase 인증에 실패했습니다: ${error.message}`);
+                        }
+                    }
+                    hideLoading();
+                });
+            } catch (error) {
+                console.error("Error initializing Firebase:", error);
+                dbStatusSpan.textContent = "데이터베이스: 연결 실패";
+                hideLoading();
+                showModal(`Firebase 초기화에 실패했습니다: ${error.message}`);
+            }
+        };
+
+        // Data listeners
+        const setupDataListeners = () => {
+            if (!db || !userId) return;
+            const reservationsCollectionPath = `/artifacts/${appId}/users/${userId}/reservations`;
+            const q = collection(db, reservationsCollectionPath);
+            onSnapshot(q, (snapshot) => {
+                const reservations = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderAllRooms(reservations);
+                renderCleaningList(reservations);
+                updateTabCounts(reservations);
+                filterRooms(currentTab); // Re-filter after data update
+            }, (error) => {
+                console.error("Error fetching reservations:", error);
+                showModal(`예약 데이터를 불러오는 중 오류가 발생했습니다: ${error.message}`);
+            });
+        };
+
+        // Render Room Buttons
+        const renderAllRooms = (reservations) => {
+            tabContentDiv.innerHTML = '';
+            roomData = {}; // Reset room data
+            const todayStr = formatDate(today);
+
+            reservations.forEach(res => {
+                roomData[res.roomNumber] = res; // Populate roomData object
+            });
+
+            const roomsByFloor = { ...roomNumbersByFloor };
+            
+            for (const floor in roomsByFloor) {
+                const floorDiv = document.createElement('div');
+                floorDiv.className = "flex flex-col mb-4";
+                const floorHeader = document.createElement('h3');
+                floorHeader.className = "text-md font-semibold mb-2 text-gray-700";
+                floorHeader.textContent = floor;
+                floorDiv.appendChild(floorHeader);
+
+                const floorRoomContainer = document.createElement('div');
+                floorRoomContainer.className = "grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-2";
+
+                roomsByFloor[floor].forEach(roomNumber => {
+                    const reservation = roomData[roomNumber];
+                    const button = document.createElement('button');
+                    button.className = 'room-button p-2 rounded-lg shadow-md text-center transition-colors duration-200 text-sm flex flex-col items-center justify-between';
+                    button.dataset.room = roomNumber;
+                    
+                    let bgColor = 'bg-gray-200 hover:bg-gray-300';
+                    let textColor = 'text-gray-800';
+                    let statusText = '공실';
+                    let showCleaningRequestBtn = false;
+                    let isLongTermDisabled = false;
+
+                    if (reservation) {
+                        const checkInDate = reservation.checkInDate.toDate();
+                        const checkOutDate = reservation.checkOutDate.toDate();
+                        const isOvernightStay = formatDate(checkInDate) < todayStr && formatDate(checkOutDate) > todayStr;
+                        const isDayUse = reservation.isDayUse;
+
+                        if (reservation.isLongTerm) {
+                            if (reservation.lastCleaned) {
+                                statusText = `간단 청소 완료: ${formatDate(reservation.lastCleaned)}`;
+                                bgColor = 'bg-blue-300 hover:bg-blue-400';
+                            } else if (reservation.cleaningStatus === 'requested') {
+                                bgColor = 'bg-yellow-400 hover:bg-yellow-500';
+                                textColor = 'text-white';
+                                statusText = '청소 요청됨';
+                            } else {
+                                bgColor = 'bg-blue-500 hover:bg-blue-600';
+                                textColor = 'text-white';
+                                statusText = '장기 숙박';
+                            }
+                            showCleaningRequestBtn = true;
+                        } else if (isOvernightStay) {
+                            bgColor = 'bg-purple-400 hover:bg-purple-500';
+                            textColor = 'text-white';
+                            statusText = '연박 투숙중';
+                            isLongTermDisabled = true;
+                        } else if (isDayUse) {
+                            bgColor = 'bg-orange-400 hover:bg-orange-500';
+                            textColor = 'text-white';
+                            statusText = '대실 투숙중';
+                            isLongTermDisabled = true;
+                        } else {
+                            // Default case for regular reservation or today's checkout
+                            const isTodayCheckout = formatDate(checkOutDate) === todayStr;
+                            if (reservation.cleaningStatus === 'completed' && isTodayCheckout) {
+                                bgColor = 'bg-green-300 hover:bg-green-400';
+                                statusText = '판매 가능';
+                            } else {
+                                bgColor = 'bg-red-400 hover:bg-red-500';
+                                textColor = 'text-white';
+                                statusText = '투숙중';
+                            }
+                            isLongTermDisabled = true;
+                        }
+                    }
+                    
+                    button.classList.add(...bgColor.split(' '), ...textColor.split(' '));
+                    button.innerHTML = `
+                        <span class="block font-bold text-md">${roomNumber}호</span>
+                        <span class="block text-xs mt-1">${statusText}</span>
+                    `;
+                    
+                    if (showCleaningRequestBtn) {
+                        const requestBtn = document.createElement('button');
+                        requestBtn.className = 'request-cleaning-btn mt-2 px-2 py-1 bg-yellow-400 text-white rounded-md text-xs hover:bg-yellow-500';
+                        requestBtn.textContent = '청소 요청';
+                        requestBtn.dataset.id = reservation.id;
+                        button.appendChild(requestBtn);
+                    }
+
+                    // Add Long-term toggle switch
+                    const toggleContainer = document.createElement('div');
+                    toggleContainer.className = 'flex items-center justify-center mt-2 w-full';
+                    toggleContainer.innerHTML = `
+                        <label class="toggle-switch">
+                            <input type="checkbox" class="long-term-toggle" data-room="${roomNumber}" data-id="${reservation ? reservation.id : 'N/A'}" ${reservation && reservation.isLongTerm ? 'checked' : ''} ${isLongTermDisabled ? 'disabled' : ''}>
+                            <span class="slider"></span>
+                        </label>
+                    `;
+                    button.appendChild(toggleContainer);
+
+                    floorRoomContainer.appendChild(button);
+                });
+
+                floorDiv.appendChild(floorRoomContainer);
+                tabContentDiv.appendChild(floorDiv);
+            }
+            
+            // Add click listener for room buttons
+            document.querySelectorAll('.room-button').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const toggleElement = e.target.closest('.toggle-switch');
+                    if (toggleElement) return;
+
+                    const requestBtnElement = e.target.closest('.request-cleaning-btn');
+                    if (requestBtnElement) return;
+
+                    // Allow multiple selections for batch registration
+                    const roomNumber = e.currentTarget.dataset.room;
+                    const isSelected = e.currentTarget.classList.toggle('selected');
+                
+                    // Update selectedRooms array
+                    if (isSelected) {
+                        selectedRooms.push(roomNumber);
+                    } else {
+                        const index = selectedRooms.indexOf(roomNumber);
+                        if (index > -1) {
+                            selectedRooms.splice(index, 1);
+                        }
+                    }
+
+                    // Update single selection field for manual entry
+                    if (selectedRooms.length === 1) {
+                         roomNumberDisplayInput.value = selectedRooms[0];
+                    } else if (selectedRooms.length > 1) {
+                        roomNumberDisplayInput.value = `선택된 객실 수: ${selectedRooms.length}`;
+                    } else {
+                         roomNumberDisplayInput.value = '';
+                    }
+                });
+            });
+
+            // Add click listener for cleaning request buttons
+            document.querySelectorAll('.request-cleaning-btn').forEach(button => {
+                button.addEventListener('click', async (e) => {
+                    const docId = e.target.dataset.id;
+                    showLoading();
+                    try {
+                        const docRef = doc(db, `/artifacts/${appId}/users/${userId}/reservations`, docId);
+                        await updateDoc(docRef, {
+                            cleaningStatus: 'requested'
+                        });
+                    } catch (error) {
+                        console.error("Error requesting cleaning:", error);
+                        showModal(`청소 요청 중 오류가 발생했습니다: ${error.message}`);
+                    } finally {
+                        hideLoading();
+                    }
+                });
+            });
+
+            // Add change listener for per-room long-term toggles
+            document.querySelectorAll('.long-term-toggle').forEach(toggle => {
+                toggle.addEventListener('change', async (e) => {
+                    const roomNumber = e.target.dataset.room;
+                    const roomId = e.target.dataset.id;
+                    const isChecked = e.target.checked;
+
+                    if (!userId) {
+                        showModal("사용자 인증 정보가 없습니다.");
+                        e.target.checked = !isChecked; // Revert state
+                        return;
+                    }
+
+                    showLoading();
+                    try {
+                        if (isChecked) { // ON: Create or update to long-term
+                             if (roomId === 'N/A') {
+                                 // Create new long-term reservation
+                                 const reservationsRef = collection(db, `/artifacts/${appId}/users/${userId}/reservations`);
+                                 const dataToSave = {
+                                    roomNumber: roomNumber,
+                                    guestName: '장기 숙박',
+                                    source: '장기 숙박',
+                                    checkInDate: Timestamp.fromDate(today),
+                                    checkOutDate: Timestamp.fromDate(new Date(today.getFullYear() + 10, today.getMonth(), today.getDate())),
+                                    isLongTerm: true,
+                                    cleaningStatus: 'pending',
+                                    createdAt: Timestamp.now()
+                                 };
+                                 await addDoc(reservationsRef, dataToSave);
+                             } else {
+                                 // Update existing reservation to long-term
+                                 const docRef = doc(db, `/artifacts/${appId}/users/${userId}/reservations`, roomId);
+                                 await updateDoc(docRef, { 
+                                     isLongTerm: true,
+                                     checkOutDate: Timestamp.fromDate(new Date(today.getFullYear() + 10, today.getMonth(), today.getDate())),
+                                     cleaningStatus: 'pending',
+                                     source: '장기 숙박',
+                                 });
+                             }
+                        } else { // OFF: Remove long-term status
+                             if (roomId !== 'N/A') {
+                                 const docRef = doc(db, `/artifacts/${appId}/users/${userId}/reservations`, roomId);
+                                 await deleteDoc(docRef);
+                             }
+                        }
+                    } catch (error) {
+                        console.error("Error updating long-term status:", error);
+                        showModal(`장기 숙박 상태 업데이트 중 오류가 발생했습니다: ${error.message}`);
+                        e.target.checked = !isChecked; // Revert state
+                    } finally {
+                        hideLoading();
+                    }
+                });
+            });
+        };
+        
+        const updateTabCounts = (reservations) => {
+            const todayStr = formatDate(today);
+            let generalCount = 0;
+            let availableCount = 0;
+            let longTermCount = 0;
+
+            const allRoomNumbersSet = new Set(allRoomNumbers);
+            const occupiedRooms = new Set();
+            
+            reservations.forEach(res => {
+                const checkInDate = res.checkInDate.toDate();
+                const checkOutDate = res.checkOutDate.toDate();
+                const isOvernightStay = formatDate(checkInDate) < todayStr && formatDate(checkOutDate) > todayStr;
+                const isDayUse = res.isDayUse;
+                const isTodayCheckout = formatDate(checkOutDate) === todayStr;
+
+                if (res.isLongTerm) {
+                    longTermCount++;
+                } else if (res.cleaningStatus === 'completed' && isTodayCheckout) {
+                    availableCount++;
+                } else if (res.cleaningStatus === 'pending' || res.cleaningStatus === 'completed_today') {
+                    if (isOvernightStay || isTodayCheckout || isDayUse) {
+                        generalCount++;
+                    }
+                }
+                
+                occupiedRooms.add(res.roomNumber);
+            });
+
+            // Count rooms that are not occupied
+            const vacantRooms = allRoomNumbers.filter(room => !occupiedRooms.has(room));
+            availableCount = vacantRooms.length;
+
+            generalRoomCountSpan.textContent = generalCount;
+            availableRoomCountSpan.textContent = availableCount;
+            longTermRoomCountSpan.textContent = longTermCount;
+        };
+        
+        // Render Cleaning List
+        const renderCleaningList = (allReservations) => {
+            if (!db || !userId) return;
+
+            cleaningListDiv.innerHTML = '';
+            const roomsToClean = [];
+            const todayStr = formatDate(today);
+
+            cleaningDateDisplay.textContent = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+
+            allReservations.forEach(res => {
+                const checkOutDate = res.checkOutDate.toDate();
+                const isTodayCheckout = formatDate(checkOutDate) === todayStr;
+                const isOvernightStay = formatDate(res.checkInDate.toDate()) < todayStr && formatDate(res.checkOutDate.toDate()) > todayStr;
+                const isDayUse = res.isDayUse;
+
+                // Long-term rooms only show if cleaning is requested
+                if (res.isLongTerm && res.cleaningStatus === 'requested') {
+                    roomsToClean.push(res);
+                } 
+                // Regular stays that are checking out today
+                else if (!res.isLongTerm && !isDayUse && isTodayCheckout && res.cleaningStatus === 'pending') {
+                    roomsToClean.push(res);
+                } 
+                // Overnight stays that need cleaning
+                else if (isOvernightStay && res.cleaningStatus === 'pending') {
+                    roomsToClean.push(res);
+                }
+                // Day use that is pending cleaning
+                else if (isDayUse && res.cleaningStatus === 'pending') {
+                    roomsToClean.push(res);
+                }
+            });
+
+            cleaningCountSpan.textContent = roomsToClean.length;
+
+            if (roomsToClean.length === 0) {
+                noCleaningItemsDiv.classList.remove('hidden');
+            } else {
+                noCleaningItemsDiv.classList.add('hidden');
+                roomsToClean.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber));
+                
+                roomsToClean.forEach(reservation => {
+                    let cleaningType, statusColor, buttonColor;
+                    
+                    const isOvernightStay = !reservation.isLongTerm && !reservation.isDayUse && formatDate(reservation.checkInDate.toDate()) < todayStr && formatDate(reservation.checkOutDate.toDate()) > todayStr;
+                    const isTodayCheckout = !reservation.isLongTerm && !reservation.isDayUse && formatDate(reservation.checkOutDate.toDate()) === todayStr;
+                    const isDayUse = !reservation.isLongTerm && reservation.isDayUse;
+
+                    if (reservation.isLongTerm) {
+                         cleaningType = '간단 청소 (장기 숙박)';
+                         statusColor = 'bg-blue-100 text-blue-800';
+                         buttonColor = 'bg-green-500 hover:bg-green-600';
+                    } else if (isOvernightStay) {
+                        cleaningType = '간단 청소 (연박) / 비품 추가';
+                        statusColor = 'bg-purple-100 text-purple-800';
+                        buttonColor = 'bg-green-500 hover:bg-green-600';
+                    } else if (isTodayCheckout) {
+                        cleaningType = '일반 청소 (체크아웃)';
+                        statusColor = 'bg-red-100 text-red-800';
+                        buttonColor = 'bg-green-500 hover:bg-green-600';
+                    } else if (isDayUse) {
+                        cleaningType = '일반 청소 (대실)';
+                        statusColor = 'bg-orange-100 text-orange-800';
+                        buttonColor = 'bg-green-500 hover:bg-green-600';
+                    }
+                    
+                    const item = document.createElement('div');
+                    item.className = `relative p-3 rounded-lg shadow-sm border text-sm flex flex-col justify-between h-40`;
+                    item.classList.add(...statusColor.split(' '));
+                    
+                    let checkOutTimeDisplay = '';
+                    if (isDayUse && reservation.checkOutTime) {
+                        checkOutTimeDisplay = `<p class="text-xs text-gray-500">퇴실 시간: ${reservation.checkOutTime}</p>`;
+                    }
+                    
+                    let notesDisplay = reservation.notes ? `<p class="text-xs text-gray-700 truncate-text cursor-pointer" onclick="window.showModal('${reservation.notes.replace(/'/g, "\\'")}')">${reservation.notes}</p>` : '';
+                    
+                    let content = `
+                        <div class="flex-1">
+                            <h3 class="text-xl font-bold">${reservation.roomNumber}호</h3>
+                            <p class="text-xs text-gray-600 mt-1">${cleaningType}</p>
+                            ${isOvernightStay ? `<p class="text-xs text-gray-500">체크아웃: ${formatDate(reservation.checkOutDate)}</p>` : ''}
+                            ${checkOutTimeDisplay}
+                            <div class="mt-2">
+                                ${notesDisplay}
+                            </div>
+                        </div>
+                        <div class="flex justify-end mt-2">
+                            <button class="complete-cleaning-btn px-3 py-1 ${buttonColor} text-white rounded-md text-sm transition-colors duration-200" data-id="${reservation.id}" data-room="${reservation.roomNumber}" data-is-long-term="${reservation.isLongTerm}" data-is-day-use="${reservation.isDayUse}">
+                                청소 완료
+                            </button>
+                        </div>
+                    `;
+                    
+                    item.innerHTML = content;
+                    cleaningListDiv.appendChild(item);
+                });
+            }
+            
+            // Add a single listener for all textareas within the cleaning list to handle changes
+            cleaningListDiv.addEventListener('change', async (e) => {
+                if (e.target.tagName === 'TEXTAREA' && e.target.dataset.type === 'notes') {
+                    const docId = e.target.dataset.id;
+                    const newNotes = e.target.value.trim();
+                    if (!docId) {
+                        console.error("Document ID is missing for notes update.");
+                        return;
+                    }
+                    showLoading();
+                    try {
+                        const docRef = doc(db, `/artifacts/${appId}/users/${userId}/reservations`, docId);
+                        await updateDoc(docRef, { notes: newNotes });
+                    } catch (error) {
+                        console.error("Error updating notes:", error);
+                        showModal(`메모 수정 중 오류가 발생했습니다: ${error.message}`);
+                    } finally {
+                        hideLoading();
+                    }
+                }
+            });
+
+
+            // Add click listener for cleaning list buttons
+            document.querySelectorAll('.complete-cleaning-btn').forEach(button => {
+                button.addEventListener('click', async (e) => {
+                    const docId = e.target.dataset.id;
+                    const roomNumber = e.target.dataset.room;
+                    const isLongTerm = e.target.dataset.isLongTerm === 'true';
+                    const isDayUse = e.target.dataset.isDayUse === 'true';
+                    const lastCleanedTime = Timestamp.now();
+                    
+                    showLoading();
+                    try {
+                        const docRef = doc(db, `/artifacts/${appId}/users/${userId}/reservations`, docId);
+                        const reservationDoc = await getDoc(docRef);
+                        if (!reservationDoc.exists()) {
+                            showModal("해당 예약 정보가 존재하지 않습니다.");
+                            hideLoading();
+                            return;
+                        }
+                        const reservation = reservationDoc.data();
+                        
+                        const checkOutDate = reservation.checkOutDate.toDate();
+                        const isTodayCheckout = formatDate(checkOutDate) === formatDate(today);
+
+                        if (isLongTerm) {
+                            await updateDoc(docRef, {
+                                cleaningStatus: 'completed_today',
+                                lastCleaned: lastCleanedTime
+                            });
+                        } else if (isTodayCheckout || isDayUse) {
+                             await updateDoc(docRef, {
+                                cleaningStatus: 'completed',
+                                lastCleaned: lastCleanedTime
+                            });
+                        } else { // Overnight stay, remains in General Rooms tab
+                             await updateDoc(docRef, {
+                                cleaningStatus: 'completed',
+                                lastCleaned: lastCleanedTime
+                            });
+                        }
+                    } catch (error) {
+                        console.error("Error updating cleaning status:", error);
+                        showModal(`청소 완료 처리 중 오류가 발생했습니다: ${error.message}`);
+                    } finally {
+                        hideLoading();
+                    }
+                });
+            });
+            hideLoading();
+        };
+
+        // Render Tabs
+        const renderTabs = () => {
+            tabButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    tabButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+                    currentTab = button.dataset.tab;
+                    filterRooms(currentTab);
+                    // Show/hide reservation form based on tab
+                    if (currentTab === 'general-rooms') {
+                        reservationFormContainer.classList.remove('hidden');
+                    } else {
+                        reservationFormContainer.classList.add('hidden');
+                    }
+                });
+            });
+        };
+
+        const filterRooms = (tab) => {
+             document.querySelectorAll('.room-button').forEach(button => {
+                const roomNumber = button.dataset.room;
+                const reservation = roomData[roomNumber];
+                let isVisible = false;
+                
+                if (tab === 'general-rooms') {
+                     if (!reservation) {
+                         isVisible = true;
+                     } else {
+                         const checkOutDate = reservation.checkOutDate.toDate();
+                         const isTodayCheckout = formatDate(checkOutDate) === formatDate(today);
+                         const isOvernightStay = formatDate(reservation.checkInDate.toDate()) < formatDate(today) && formatDate(checkOutDate) > formatDate(today);
+                         if (!reservation.isLongTerm && reservation.cleaningStatus !== 'completed' && !reservation.isDayUse && (isTodayCheckout || isOvernightStay)) {
+                            isVisible = true;
+                         } else if (reservation.isDayUse && reservation.cleaningStatus !== 'completed') {
+                            isVisible = true;
+                         } else if (!reservation.isLongTerm && reservation.cleaningStatus !== 'completed' && !reservation.isDayUse && !isTodayCheckout && !isOvernightStay) {
+                             isVisible = true;
+                         }
+                     }
+                } else if (tab === 'long-term-rooms') {
+                    if (reservation && reservation.isLongTerm) {
+                        isVisible = true;
+                    }
+                } else if (tab === 'available-rooms') {
+                    if (!reservation || (reservation.cleaningStatus === 'completed' && !reservation.isLongTerm)) {
+                        isVisible = true;
+                    }
+                }
+                
+                if (isVisible) {
+                    button.style.display = 'flex'; // Use flex to center content
+                } else {
+                    button.style.display = 'none';
+                }
+            });
+        };
+
+        // Reservation Form Logic
+        sourceButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                sourceButtons.forEach(btn => btn.classList.remove('bg-blue-600', 'text-white'));
+                button.classList.add('bg-blue-600', 'text-white');
+                selectedSource = button.dataset.source;
+            });
+        });
+
+        checkInDateInput.addEventListener('change', () => {
+            if (!isDayUseCheckbox.checked) {
+                const checkInDate = new Date(checkInDateInput.value);
+                const nextDay = new Date(checkInDate);
+                nextDay.setDate(checkInDate.getDate() + 1);
+                checkOutDateInput.value = formatDate(nextDay);
+            }
+        });
+        
+        isLongTermCheckbox.addEventListener('change', (e) => {
+            const isLongTerm = e.target.checked;
+            if (isLongTerm) {
+                reservationSourceContainer.classList.add('pointer-events-none', 'opacity-50');
+                checkInDateInput.disabled = true;
+                checkOutDateInput.disabled = true;
+                checkInDateInput.classList.add('bg-gray-200');
+                checkOutDateInput.classList.add('bg-gray-200');
+                dayUseContainer.classList.add('hidden');
+                checkOutTimeContainer.classList.add('hidden');
+            } else {
+                reservationSourceContainer.classList.remove('pointer-events-none', 'opacity-50');
+                checkInDateInput.disabled = false;
+                checkOutDateInput.disabled = false;
+                checkInDateInput.classList.remove('bg-gray-200');
+                checkOutDateInput.classList.remove('bg-gray-200');
+                dayUseContainer.classList.remove('hidden');
+            }
+            sourceButtons.forEach(btn => btn.classList.remove('bg-blue-600', 'text-white'));
+            selectedSource = null;
+            isDayUseCheckbox.checked = false;
+        });
+
+        isDayUseCheckbox.addEventListener('change', (e) => {
+            const isDayUse = e.target.checked;
+            if (isDayUse) {
+                checkOutDateInput.value = formatDate(today);
+                checkInDateInput.value = formatDate(today);
+                checkOutTimeContainer.classList.remove('hidden');
+            } else {
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                checkOutDateInput.value = formatDate(tomorrow);
+                checkOutTimeContainer.classList.add('hidden');
+            }
+        });
+
+        addReservationBtn.addEventListener('click', async () => {
+            if (!userId) {
+                showModal("사용자 인증 정보가 없습니다. 잠시 후 다시 시도해 주세요.");
+                return;
+            }
+
+            const roomNumber = roomNumberDisplayInput.value.trim();
+            const guestName = guestNameInput.value.trim();
+            const notes = notesInput.value.trim();
+            const checkInDateStr = checkInDateInput.value;
+            const checkOutDateStr = checkOutDateInput.value;
+            const isLongTerm = isLongTermCheckbox.checked;
+            const isDayUse = isDayUseCheckbox.checked;
+
+            if (!roomNumber) {
+                showModal("객실을 선택해 주세요.");
+                return;
+            }
+            
+            // Check for existing reservations for the selected room
+            const existingReservations = Object.values(roomData);
+            const isRoomOccupied = existingReservations.some(res => 
+                res.roomNumber === roomNumber &&
+                res.cleaningStatus !== 'completed' &&
+                (res.isLongTerm || formatDate(res.checkOutDate.toDate()) > formatDate(today))
+            );
+
+            if (isRoomOccupied) {
+                showModal("이미 예약된 객실입니다. 다른 객실을 선택해 주세요.");
+                return;
+            }
+            
+            if (!isLongTerm && (!selectedSource || !checkInDateStr || !checkOutDateStr)) {
+                showModal("예약처와 날짜를 입력해 주세요.");
+                return;
+            }
+            
+            if (isDayUse && !checkOutTimeInput.value) {
+                showModal("대실의 경우 퇴실 시간을 입력해 주세요.");
+                return;
+            }
+
+            showLoading();
+            try {
+                const reservationsRef = collection(db, `/artifacts/${appId}/users/${userId}/reservations`);
+                
+                let checkInDate = new Date(checkInDateStr);
+                let checkOutDate = new Date(checkOutDateStr);
+                
+                if (isLongTerm) {
+                    checkInDate = today;
+                    checkOutDate = new Date(today.getFullYear() + 10, today.getMonth(), today.getDate());
+                } else if (checkOutDate <= checkInDate && !isDayUse) {
+                    showModal("체크아웃 날짜는 체크인 날짜보다 늦어야 합니다.");
+                    hideLoading();
+                    return;
+                }
+
+                const dataToSave = {
+                    roomNumber: roomNumber,
+                    guestName: guestName || 'N/A', // Allow empty guest name
+                    source: isLongTerm ? '장기 숙박' : selectedSource,
+                    checkInDate: Timestamp.fromDate(checkInDate),
+                    checkOutDate: Timestamp.fromDate(checkOutDate),
+                    isLongTerm: isLongTerm,
+                    isDayUse: isDayUse,
+                    checkOutTime: isDayUse ? checkOutTimeInput.value : null,
+                    notes: notes,
+                    cleaningStatus: 'pending',
+                    createdAt: Timestamp.now()
+                };
+
+                await addDoc(reservationsRef, dataToSave);
+                
+                guestNameInput.value = '';
+                notesInput.value = '';
+                sourceButtons.forEach(btn => btn.classList.remove('bg-blue-600', 'text-white'));
+                selectedSource = null;
+                isLongTermCheckbox.checked = false;
+                isDayUseCheckbox.checked = false;
+                document.querySelectorAll('.room-button').forEach(btn => btn.classList.remove('selected'));
+                selectedRooms = [];
+                roomNumberDisplayInput.value = '';
+                isLongTermCheckbox.disabled = false;
+                reservationSourceContainer.classList.remove('pointer-events-none', 'opacity-50');
+                checkInDateInput.disabled = false;
+                checkOutDateInput.disabled = false;
+                checkInDateInput.classList.remove('bg-gray-200');
+                checkOutDateInput.classList.remove('bg-gray-200');
+                checkOutTimeContainer.classList.add('hidden');
+
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                checkInDateInput.value = formatDate(today);
+                checkOutDateInput.value = formatDate(tomorrow);
+                
+                // Immediately update cleaning list after successful reservation
+                const updatedReservations = await getDocs(reservationsRef);
+                const reservationsData = updatedReservations.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderCleaningList(reservationsData);
+
+            } catch (error) {
+                console.error("Error adding document:", error);
+                showModal(`예약 등록 중 오류가 발생했습니다: ${error.message}`);
+            } finally {
+                hideLoading();
+            }
+        });
+
+        batchAddReservationBtn.addEventListener('click', async () => {
+            if (selectedRooms.length === 0) {
+                showModal("일괄 등록할 객실을 선택해 주세요.");
+                return;
+            }
+            
+            showLoading();
+            try {
+                const reservationsRef = collection(db, `/artifacts/${appId}/users/${userId}/reservations`);
+                let addedCount = 0;
+                
+                for (const roomNumber of selectedRooms) {
+                    
+                    const isRoomOccupied = Object.values(roomData).some(res => 
+                        res.roomNumber === roomNumber &&
+                        res.cleaningStatus !== 'completed' &&
+                        (res.isLongTerm || formatDate(res.checkOutDate.toDate()) > formatDate(today))
+                    );
+
+                    if (isRoomOccupied) {
+                        console.log(`${roomNumber}호는 이미 예약되어 있어 일괄 등록에서 제외됩니다.`);
+                        continue;
+                    }
+                    
+                    // Determine if it's an overnight stay based on the dates selected in the form
+                    const formCheckInDate = new Date(checkInDateInput.value);
+                    const formCheckOutDate = new Date(checkOutDateInput.value);
+                    const isOvernightStay = formCheckOutDate.getTime() > formCheckInDate.getTime() + 86400000;
+                    
+                    const dataToSave = {
+                        roomNumber: roomNumber,
+                        guestName: '일괄 등록',
+                        source: '현장',
+                        checkInDate: Timestamp.fromDate(formCheckInDate),
+                        checkOutDate: Timestamp.fromDate(formCheckOutDate),
+                        isLongTerm: false,
+                        isDayUse: false,
+                        checkOutTime: null,
+                        notes: '일괄 등록된 예약입니다.',
+                        cleaningStatus: 'pending',
+                        createdAt: Timestamp.now()
+                    };
+                    await addDoc(reservationsRef, dataToSave);
+                    addedCount++;
+                }
+                
+                showModal(`${addedCount}개 객실이 일괄 예약 등록되었습니다.`);
+                document.querySelectorAll('.room-button').forEach(btn => btn.classList.remove('selected'));
+                selectedRooms = [];
+                roomNumberDisplayInput.value = '';
+
+            } catch (error) {
+                console.error("Error adding batch reservations:", error);
+                showModal(`일괄 예약 등록 중 오류가 발생했습니다: ${error.message}`);
+            } finally {
+                hideLoading();
+            }
+        });
+        
+        resetSelectionBtn.addEventListener('click', () => {
+             document.querySelectorAll('.room-button').forEach(btn => btn.classList.remove('selected'));
+             selectedRooms = [];
+             roomNumberDisplayInput.value = '';
+        });
+
+        // Initial setup
+        window.onload = () => {
+            showLoading();
+            const tomorrow = new Date(today);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            checkInDateInput.value = formatDate(today);
+            checkOutDateInput.value = formatDate(tomorrow);
+            initFirebase();
+            renderTabs();
+        };
+
+        // Make showModal accessible globally
+        window.showModal = showModal;
+    </script>
+</body>
+</html>
